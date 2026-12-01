@@ -113,6 +113,84 @@ async function handleVerifyInteractions(interaction, ctx) {
     getCurrentQuarterAndYear
   } = ctx.sharedCore;
 
+  async function linkPreActivatedMemberToDiscord(interaction, member, effectiveDutyDay) {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferUpdate();
+    }
+
+    const isTeacher = member.role === 'TEACHER';
+    const resolvedDay = isTeacher ? 'ALL' : (effectiveDutyDay || member.duty_day || 'M');
+    const resolvedDutyId = isTeacher ? null : (member.duty_id || await getNextAvailableDutyId(supabase, resolvedDay));
+
+    await supabase
+      .from('members')
+      .update({ discord_id: null })
+      .eq('discord_id', interaction.user.id)
+      .neq('id', member.id);
+
+    await supabase
+      .from('members')
+      .update({
+        discord_id: interaction.user.id,
+        duty_day: resolvedDay,
+        duty_id: resolvedDutyId,
+        status: 'ACTIVE',
+        updated_at: new Date()
+      })
+      .eq('id', member.id);
+
+    if (interaction.guild) {
+      try {
+        const gm = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        if (gm && typeof gm.roles?.add === 'function') {
+          if (typeof gm.setNickname === 'function') {
+            const newNick = isTeacher
+              ? `[ครูที่ปรึกษา] ${member.nickname} (${member.first_name})`
+              : `[${resolvedDutyId || 'สารวัตร'}] ${member.nickname} (${member.first_name})`;
+            await gm.setNickname(newNick.slice(0, 32)).catch(() => {});
+          }
+          const rolesToAdd = isTeacher
+            ? [ROLE_IDS.VERIFIED, ROLE_IDS.TEACHER].filter(Boolean)
+            : [ROLE_IDS.VERIFIED, ...getDutyRoles(resolvedDay)];
+          if (member.role === 'ADMIN' && ROLE_IDS.ADMIN) rolesToAdd.push(ROLE_IDS.ADMIN);
+          if (member.role === 'TEACHER' && ROLE_IDS.TEACHER) rolesToAdd.push(ROLE_IDS.TEACHER);
+          if (member.role === 'PRESIDENT' && ROLE_IDS.PRESIDENT) rolesToAdd.push(ROLE_IDS.PRESIDENT);
+          if (member.role === 'VICE_PRESIDENT' && ROLE_IDS.VICE_PRESIDENT) rolesToAdd.push(ROLE_IDS.VICE_PRESIDENT);
+          rolesToAdd.push(...await getLeadershipRoleIdsForMember(member.id));
+          const validRoles = rolesToAdd.filter(rid => rid && interaction.guild.roles.cache.has(rid));
+          if (validRoles.length > 0) await gm.roles.add(validRoles).catch(() => {});
+          if (ROLE_IDS.UNVERIFIED && gm.roles.cache.has(ROLE_IDS.UNVERIFIED)) {
+            await gm.roles.remove(ROLE_IDS.UNVERIFIED).catch(() => {});
+          }
+        }
+      } catch (e) {
+        console.warn('[VERIFY LINK ACTIVE] Role sync notice:', e.message);
+      }
+    }
+
+    const linkedEmbed = new EmbedBuilder()
+      .setTitle('✅ เชื่อมต่อบัญชี Discord สำเร็จแล้ว!')
+      .setColor('#2ECC71')
+      .setDescription(
+        `ยินดีต้อนรับ **${member.first_name} ${member.last_name} (${member.nickname || '-'})**!\n` +
+        `ชื่อของคุณได้รับการเปิดใช้งาน (**ACTIVE**) จากระบบกลางเรียบร้อยแล้ว ไม่ต้องรออนุมัติซ้ำ:\n\n` +
+        `🆔 **รหัสเวร:** \`[${isTeacher ? 'ครู' : (resolvedDutyId || '-')}]\`\n` +
+        `📅 **สังกัดเวร:** **${isTeacher ? 'ครูที่ปรึกษา (ทุกวัน)' : getShiftLabel(resolvedDay)}**\n` +
+        `🟢 **สถานะ:** ACTIVE พร้อมปฏิบัติหน้าที่ทันที\n\n` +
+        `*(หากต้องการอัปโหลดหรือเปลี่ยนรูปถ่ายทำบัตร 3D สามารถกดปุ่มแก้ไขข้อมูลในห้อง #🛎️│บริการสารวัตร ได้ทันทีครับ)*`
+      )
+      .setFooter({ text: 'ระบบลงทะเบียนสารวัตร • โรงเรียนพระนารายณ์' });
+
+    const cardRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel('🪪 เปิดดูบัตรประจำตัว 3D')
+        .setStyle(ButtonStyle.Link)
+        .setURL(`${getWebDashboardUrl()}/card-studio?id=${member.id}`)
+    );
+
+    await interaction.editReply({ embeds: [linkedEmbed], components: [cardRow], content: null });
+  }
+
     if (interaction.isButton() && interaction.customId === 'btn_start_verify') {
       await interaction.deferReply({ ephemeral: true });
       // ตรวจสอบว่าบัญชีนี้ได้รับการอนุมัติเป็นสารวัตรอยู่แล้วหรือไม่
@@ -795,6 +873,8 @@ async function handleVerifyInteractions(interaction, ctx) {
 
       if (!member.duty_day || member.duty_day === '-') {
         await showDutySelection(interaction, member.id, member.nickname, `${member.first_name} ${member.last_name}`);
+      } else if (member.status === 'ACTIVE') {
+        await linkPreActivatedMemberToDiscord(interaction, member, member.duty_day);
       } else {
         await interaction.deferUpdate();
         // เคลียร์ discord_id ออกจากแถวอื่นของผู้ใช้นี้ก่อน เพื่อป้องกัน duplicate
@@ -913,6 +993,12 @@ async function handleVerifyInteractions(interaction, ctx) {
 
       // ถ้าเป็นเวรพิเศษ รหัสผลัดจะเป็น: M -> MS, T -> TS, W -> WS, Th -> ThS, F -> FS
       const effectiveDutyDay = isSpecial ? (weekday === 'Th' ? 'ThS' : `${weekday}S`) : weekday;
+
+      const { data: currentMember } = await supabase.from('members').select('*').eq('id', memberId).maybeSingle();
+      if (currentMember && currentMember.status === 'ACTIVE') {
+        await linkPreActivatedMemberToDiscord(interaction, currentMember, effectiveDutyDay);
+        return;
+      }
 
       // เคลียร์ discord_id ออกจากแถวอื่นของผู้ใช้นี้ก่อน เพื่อป้องกัน UNIQUE constraint collision
       await supabase
@@ -1470,7 +1556,7 @@ async function handleVerifyInteractions(interaction, ctx) {
 
         const isTeacher = member.role === 'TEACHER';
         const effectiveDutyDay = isTeacher ? 'ALL' : (dutyDay || 'M');
-        const dutyId = isTeacher ? null : await getNextAvailableDutyId(supabase, effectiveDutyDay);
+        const dutyId = isTeacher ? null : (member.duty_id || await getNextAvailableDutyId(supabase, effectiveDutyDay));
 
         await supabase
           .from('members')

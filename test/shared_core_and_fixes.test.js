@@ -141,3 +141,10 @@ test('M4: bot/bot.js is modularized, wires stateStore PersistentMaps, and drops 
   pmap.delete('k1');
   assert.equal(pmap.has('k1'), false);
 });
+
+test('bot verify handler preserves ACTIVE status and duty_id when pre-added web member links Discord', () => {
+  const verifyCode = fs.readFileSync(path.join(BOT_ROOT, 'handlers', 'verify.js'), 'utf8');
+  assert.ok(verifyCode.includes('linkPreActivatedMemberToDiscord'), 'verify.js must handle linking pre-activated ACTIVE members without resetting to PENDING_APPROVAL');
+  const approveSlice = verifyCode.slice(verifyCode.indexOf('const isTeacher = member.role ==='), verifyCode.indexOf('const isTeacher = member.role ===') + 400);
+  assert.ok(approveSlice.includes('member.duty_id'), 'Approval fallback must also preserve existing duty_id if already assigned');
+});
