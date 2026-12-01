@@ -290,15 +290,15 @@ describe('SARAWAT-BOT New Shift & Combined Duty ID Verification', () => {
     assert.equal(delta.obsoleteDayRoles.includes('role_special'), false); // Special role kept
   });
 
-  test('Slash Commands list must contain all 17 commands and valid Discord naming conventions', () => {
+  test('Slash Commands list must contain all 19 active commands and valid Discord naming conventions', () => {
     const { slashCommands } = require('../bot.js');
     assert.equal(Array.isArray(slashCommands), true);
-    assert.equal(slashCommands.length, 20);
+    assert.equal(slashCommands.length, 19);
 
     const commandNames = slashCommands.map(c => c.name);
     const expected = [
       'status', 'my-card', 'sync-roles', 'semester',
-      'setup-verify', 'setup-leave', 'setup-attendance',
+      'setup-verify', 'setup-leave',
       'setup-photo', 'setup-appoint', 'setup-all', 'setup-service', 'setup-lost-found', 'd-day', 'killfile', 'purge-system-data', 'demote', 'test-duty',
       'send', 'update', 'data-manager'
     ];
@@ -393,22 +393,39 @@ describe('SARAWAT-BOT New Shift & Combined Duty ID Verification', () => {
   test('All Modal TextInput labels must strictly comply with Discord limit (<= 45 chars)', () => {
     const fs = require('fs');
     const path = require('path');
-    const code = fs.readFileSync(path.join(__dirname, '..', 'bot.js'), 'utf8');
-    const lines = code.split('\n');
-    const violations = [];
-    lines.forEach((line, idx) => {
-      const m = line.match(/\.setLabel\((['"])(.*?)\1\)/);
-      if (m && m[2].length > 45) {
-        violations.push({ line: idx + 1, length: m[2].length, label: m[2] });
+    const botRoot = path.join(__dirname, '..');
+    const files = [path.join(botRoot, 'bot.js')];
+    for (const dir of ['lib', 'handlers', 'http', 'sheets']) {
+      const fullDir = path.join(botRoot, dir);
+      if (fs.existsSync(fullDir)) {
+        for (const f of fs.readdirSync(fullDir)) {
+          if (f.endsWith('.js')) files.push(path.join(fullDir, f));
+        }
       }
-    });
+    }
+    const violations = [];
+    for (const file of files) {
+      const lines = fs.readFileSync(file, 'utf8').split('\n');
+      lines.forEach((line, idx) => {
+        const m = line.match(/\.setLabel\((['"])(.*?)\1\)/);
+        if (m && m[2].length > 45) {
+          violations.push({ file: path.relative(botRoot, file), line: idx + 1, length: m[2].length, label: m[2] });
+        }
+      });
+    }
     assert.equal(violations.length, 0, `Found label length violations: ${JSON.stringify(violations)}`);
   });
 
   test('PHOTO_VAULT_CHANNEL_NAME and purge protections must be active', () => {
     const fs = require('fs');
     const path = require('path');
-    const code = fs.readFileSync(path.join(__dirname, '..', 'bot.js'), 'utf8');
+    const botRoot = path.join(__dirname, '..');
+    const code = [
+      fs.readFileSync(path.join(botRoot, 'bot.js'), 'utf8'),
+      fs.readFileSync(path.join(botRoot, 'lib', 'helpers.js'), 'utf8'),
+      fs.readFileSync(path.join(botRoot, 'lib', 'channels.js'), 'utf8'),
+      fs.readFileSync(path.join(botRoot, 'lib', 'adminOps.js'), 'utf8')
+    ].join('\n');
     assert.ok(code.includes("PHOTO_VAULT_CHANNEL_NAME = '📸│คลังเก็บรูปสำรอง-bot'"), 'Must define PHOTO_VAULT_CHANNEL_NAME');
     assert.ok(code.includes("getOrCreatePhotoVaultChannel"), 'Must define getOrCreatePhotoVaultChannel');
     assert.ok(code.includes("channel.name.includes('คลังเก็บรูปสำรอง')"), 'Must guard vault from purge');

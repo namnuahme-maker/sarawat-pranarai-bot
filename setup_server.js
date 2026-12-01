@@ -148,11 +148,7 @@ client.once(Events.ClientReady || 'ready', async () => {
       { id: everyoneRole.id, deny: [PermissionsBitField.Flags.ViewChannel] },
       { id: verifiedRole.id, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages] }
     ]);
-    const chServiceDesk = await getOrCreateTextChannel(guild, '📑│เช็คชื่อ', catDuty.id, [
-      { id: everyoneRole.id, deny: [PermissionsBitField.Flags.ViewChannel] },
-      { id: verifiedRole.id, allow: [PermissionsBitField.Flags.ViewChannel] }
-    ]);
-    createdChannelIds['ATTENDANCE_CHANNEL_ID'] = chServiceDesk.id;
+    createdChannelIds['VERIFY_CHANNEL_ID'] = chVerify.id;
 
     const chInspectorService = await getOrCreateTextChannel(guild, '🛎️│บริการสารวัตร', catDuty.id, [
       { id: everyoneRole.id, deny: [PermissionsBitField.Flags.ViewChannel] },
@@ -246,45 +242,7 @@ client.once(Events.ClientReady || 'ready', async () => {
       await chVerify.send({ embeds: [embed], components: [row], files: verifyFiles });
     }
 
-    const webUrl = process.env.WEB_URL || process.env.RENDER_WEB_URL || 'https://sarawat-pranarai-web.onrender.com';
-
-    const serviceMessages = await chServiceDesk.messages.fetch({ limit: 5 });
-    if (serviceMessages.size === 0) {
-      const embed = new EmbedBuilder()
-        .setTitle('📑 ศูนย์บริการปฏิบัติการประจำเวร | โรงเรียนพระนารายณ์')
-        .setDescription(
-          'กดเลือกรายการที่ต้องการทำรายการ:\n\n' +
-          '• **ขอลาเวร:** บอทส่ง DM แจ้งหัวหน้าเวรทันที\n' +
-          '• **ขอใบเช็คชื่อ A4:** รับแบบฟอร์มลงเวลา 12 สัปดาห์พร้อมพิมพ์\n' +
-          '• **เข้าสู่ระบบเว็บไซต์:** เปิดแดชบอร์ดศูนย์บัญชาการสารวัตรนักเรียน'
-        )
-        .setColor('#1ABC9C')
-        .setFooter({ text: 'SARAWAT-BOT • ระบบบริการสารวัตรนักเรียน' });
-
-      const serviceFiles = [];
-      const serviceBanner = path.join(__dirname, 'assets', 'panel_all_in_one.jpg');
-      if (fs.existsSync(serviceBanner)) {
-        serviceFiles.push(new AttachmentBuilder(serviceBanner, { name: 'panel_all_in_one.jpg' }));
-        embed.setImage('attachment://panel_all_in_one.jpg');
-      }
-
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('btn_request_leave')
-          .setLabel('📝 ขอลาเวร')
-          .setStyle(ButtonStyle.Danger),
-        new ButtonBuilder()
-          .setCustomId('btn_request_attendance')
-          .setLabel('📄 ขอใบเช็คชื่อ')
-          .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
-          .setLabel('🌐 เข้าสู่เว็บไซต์ระบบ')
-          .setStyle(ButtonStyle.Link)
-          .setURL(webUrl)
-      );
-
-      await chServiceDesk.send({ embeds: [embed], components: [row], files: serviceFiles });
-    }
+    const webUrl = process.env.WEB_URL || process.env.RENDER_WEB_URL || 'https://sarawat-promax.onrender.com';
 
     const inspectorServiceMessages = await chInspectorService.messages.fetch({ limit: 5 });
     if (inspectorServiceMessages.size === 0) {
@@ -294,12 +252,12 @@ client.once(Events.ClientReady || 'ready', async () => {
           'ยินดีต้อนรับสู่ศูนย์บริการสารวัตรนักเรียน โรงเรียนพระนารายณ์\n' +
           'กรุณากดเลือกบริการที่ต้องการทำรายการด้านล่างนี้:\n\n' +
           '━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n' +
-          '🔍 **+ ขออนุญาตออกตรวจ (Patrol Ticket)**\n' +
-          'เปิดเคสขออนุญาตออกตรวจพื้นที่, ส่งรูปภาพหลักฐานยืนยันตัวตน และบันทึกรายงานผลตรวจ\n' +
-          '*(ระบบจะเปิดห้องเคส Ticket ย่อย พร้อมระบบสัญญาณอนุญาตอัตโนมัติ)*\n\n' +
-          '📁 **+ ส่งหลักฐานคดี (Incident & Evidence)**\n' +
-          'ส่งรายงานเหตุการณ์, บันทึกการตรวจพบสิ่งผิดระเบียบ หรือแนบภาพ/คลิป Bodycam หลักฐานคดี\n' +
-          '*(ระบบจะออกรหัส CASE-XXXX และเปิดเธรดสำหรับอัปโหลดหลักฐานทันที)*\n' +
+          '🔍 **ขออนุญาตออกตรวจ (Patrol Ticket)**\n' +
+          'เปิดเคสขออนุญาตออกตรวจพื้นที่ ส่งรูปภาพหลักฐานยืนยันตัวตน และบันทึกรายงานผลตรวจ\n\n' +
+          '📁 **ส่งหลักฐานคดี (Incident & Evidence)**\n' +
+          'ส่งรายงานเหตุการณ์ บันทึกการตรวจพบสิ่งผิดระเบียบ หรือแนบภาพ/คลิป Bodycam หลักฐานคดี\n\n' +
+          '📝 **แจ้งขอลาเวร (Leave Request)**\n' +
+          'แจ้งขอลาเวรด่วน พร้อมระบุผู้ปฏิบัติหน้าที่แทน ระบบส่ง DM หาหัวหน้าเวรทันที\n' +
           '━━━━━━━━━━━━━━━━━━━━━━━━━━━━'
         )
         .setColor('#0EA5E9')
@@ -315,14 +273,20 @@ client.once(Events.ClientReady || 'ready', async () => {
       const deskRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('btn_service_request_inspection')
-          .setLabel('+ขออนุญาตออกตรวจ')
-          .setStyle(ButtonStyle.Primary)
-          .setEmoji('🔍'),
+          .setLabel('🔍 ขออนุญาตออกตรวจ')
+          .setStyle(ButtonStyle.Primary),
         new ButtonBuilder()
           .setCustomId('btn_service_submit_evidence')
-          .setLabel('+ส่งหลักฐานคดี')
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('📁')
+          .setLabel('📁 ส่งหลักฐานคดี')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('btn_request_leave')
+          .setLabel('📝 แจ้งขอลาเวร')
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setLabel('🌐 เว็บไซต์ระบบ')
+          .setStyle(ButtonStyle.Link)
+          .setURL(webUrl)
       );
 
       await chInspectorService.send({ embeds: [embed], components: [deskRow], files: serviceDeskFiles });

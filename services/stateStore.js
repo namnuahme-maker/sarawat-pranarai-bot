@@ -34,14 +34,14 @@ const _cache = new Map();
  * shortcut: fixed TTLs; if flows lengthen, increase here only.
  */
 const TTL = {
-  pendingPhotoUploads:       30 * 60 * 1000,  // 30 min
-  pendingPhotoConfirmations: 30 * 60 * 1000,  // 30 min
-  pendingAttendanceUploads:  60 * 60 * 1000,  // 60 min — OMR review window
-  activeServicePhotoSessions:30 * 60 * 1000,  // 30 min
-  pendingPromptMessages:     60 * 60 * 1000,  // 60 min
-  pendingLostReports:        24 * 60 * 60 * 1000, // 24 hr — lost item report
-  pendingApprovalMessages:   48 * 60 * 60 * 1000, // 48 hr — admin approval queue
-  tempAttendanceSheets:       4 * 60 * 60 * 1000, // 4 hr — temp print link
+  pendingPhotoUploads:        30 * 60 * 1000,       // 30 min
+  pendingPhotoConfirmations:  30 * 60 * 1000,       // 30 min
+  activeServicePhotoSessions: 30 * 60 * 1000,       // 30 min
+  pendingPromptMessages:      60 * 60 * 1000,       // 60 min
+  pendingLostReports:         24 * 60 * 60 * 1000,  // 24 hr — lost item report
+  pendingApprovalMessages:    48 * 60 * 60 * 1000,  // 48 hr — admin approval queue
+  tempAttendanceSheets:        4 * 60 * 60 * 1000,  // 4 hr — temp print link
+  inspectionDrafts:           30 * 60 * 1000,       // 30 min — patrol draft wizard
 };
 
 const DEFAULT_TTL = 60 * 60 * 1000; // 1 hr fallback
@@ -52,7 +52,7 @@ const DEFAULT_TTL = 60 * 60 * 1000; // 1 hr fallback
  * @param {import('@supabase/supabase-js').SupabaseClient} supabaseClient
  */
 function init(supabaseClient) {
-  _supabase = supabaseClient;
+  _supabase = (supabaseClient && !supabaseClient.__isMock) ? supabaseClient : null;
   _startEvictionTimer();
 }
 
@@ -196,8 +196,10 @@ function _cacheGet(namespace, key) {
 }
 
 /** Evict expired entries from local cache every 5 minutes. */
+let _evictionTimer = null;
 function _startEvictionTimer() {
-  const timer = setInterval(() => {
+  if (_evictionTimer) return;
+  _evictionTimer = setInterval(() => {
     const now = Date.now();
     for (const [ns, nsCache] of _cache) {
       for (const [key, entry] of nsCache) {
@@ -206,7 +208,77 @@ function _startEvictionTimer() {
       if (nsCache.size === 0) _cache.delete(ns);
     }
   }, 5 * 60 * 1000);
-  if (timer.unref) timer.unref(); // don't prevent process exit
+  if (_evictionTimer.unref) _evictionTimer.unref(); // don't prevent process exit
 }
 
-module.exports = { init, set, get, del, list, TTL };
+/**
+ * Synchronous Map wrapper that mirrors writes/deletes asynchronously to `bot_sessions`
+ * so legacy Map consumers and synchronous unit tests remain 100% compatible.
+ */
+class PersistentMap extends Map {
+  constructor(namespace) {
+    super();
+    this.namespace = namespace;
+  }
+
+  set(key, value) {
+    super.set(key, value);
+    set(this.namespace, String(key), value).catch(() => {});
+    return this;
+  }
+
+  delete(key) {
+    const existed = super.delete(key);
+    del(this.namespace, String(key)).catch(() => {});
+    return existed;
+  }
+
+  async getOrRestore(key) {
+    if (super.has(key)) return super.get(key);
+    const val = await get(this.namespace, String(key));
+    if (val !== null && val !== undefined) {
+      Map.prototype.set.call(this, key, val);
+    }
+    return val;
+  }
+}
+
+function createPersistentMap(namespace) {
+  return new PersistentMap(namespace);
+}
+
+/**
+ * Restore active (non-expired) `bot_sessions` rows into registered PersistentMaps on startup.
+ * @param {Record<string, PersistentMap>} mapRegistry
+ */
+async function hydrateIntoMaps(mapRegistry = {}) {
+  if (!_supabase) return 0;
+  let restored = 0;
+  for (const [namespace, targetMap] of Object.entries(mapRegistry)) {
+    if (!targetMap) continue;
+    try {
+      const rows = await list(namespace);
+      for (const row of rows) {
+        if (row && row.key !== undefined && row.value !== undefined) {
+          Map.prototype.set.call(targetMap, row.key, row.value);
+          restored++;
+        }
+      }
+    } catch (err) {
+      console.warn(`[STATE-STORE] Hydrate failed for ${namespace} —`, err.message);
+    }
+  }
+  return restored;
+}
+
+module.exports = {
+  init,
+  set,
+  get,
+  del,
+  list,
+  TTL,
+  PersistentMap,
+  createPersistentMap,
+  hydrateIntoMaps,
+};
