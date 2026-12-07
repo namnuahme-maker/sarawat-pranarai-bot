@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 function registerMessageCreateHandler(ctx) {
   const { client, supabase, botRoot, uploadToGoogleDrive, logError, logWarn } = ctx;

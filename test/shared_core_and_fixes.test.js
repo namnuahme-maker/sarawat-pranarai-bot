@@ -148,3 +148,25 @@ test('bot verify handler preserves ACTIVE status and duty_id when pre-added web 
   const approveSlice = verifyCode.slice(verifyCode.indexOf('const isTeacher = member.role ==='), verifyCode.indexOf('const isTeacher = member.role ===') + 400);
   assert.ok(approveSlice.includes('member.duty_id'), 'Approval fallback must also preserve existing duty_id if already assigned');
 });
+
+test('Regression: bot.js uses ctx.* for lifecycle helpers and handlers import crypto', () => {
+  const botEntry = fs.readFileSync(path.join(BOT_ROOT, 'bot.js'), 'utf8');
+  for (const fn of [
+    'getOrCreatePhotoVaultChannel',
+    'refreshAllChannelsAndPanels',
+    'purgeResolvedNotificationMessages',
+    'sendDailyDutyReminders'
+  ]) {
+    assert.ok(botEntry.includes(`ctx.${fn}(`), `bot.js must invoke ctx.${fn}(...)`);
+    assert.equal(botEntry.includes(`await ${fn}(`), false, `bot.js must not call bare undeclared ${fn}(...)`);
+  }
+
+  for (const rel of [
+    'handlers/messageCreate.js',
+    'handlers/profileEditAndDuty.js',
+    'handlers/verify.js'
+  ]) {
+    const code = fs.readFileSync(path.join(BOT_ROOT, rel), 'utf8');
+    assert.ok(code.includes("require('crypto')"), `${rel} must import crypto`);
+  }
+});

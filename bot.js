@@ -262,10 +262,10 @@ client.once(Events.ClientReady || 'ready', async () => {
     const targetGuild = client.guilds.cache.get(process.env.GUILD_ID) || client.guilds.cache.first();
     if (targetGuild) {
       // ตรวจสอบและสร้างห้องคลังเก็บรูปสำรองถาวรสำหรับบอท
-      await getOrCreatePhotoVaultChannel(targetGuild);
+      await ctx.getOrCreatePhotoVaultChannel(targetGuild);
       console.log(`[STARTUP] 🧹 กำลังเคลียร์ข้อความเก่าและรีเฟรชแผงปุ่มฟีเจอร์อัตโนมัติใน: ${targetGuild.name}`);
-      await refreshAllChannelsAndPanels(targetGuild, { purge: true });
-      await purgeResolvedNotificationMessages(targetGuild);
+      await ctx.refreshAllChannelsAndPanels(targetGuild, { purge: true });
+      await ctx.purgeResolvedNotificationMessages(targetGuild);
     }
   } catch (err) {
     console.warn('[STARTUP] Auto-refresh channels notice:', err.message);
@@ -305,7 +305,7 @@ client.once(Events.ClientReady || 'ready', async () => {
         const targetGuild = client.guilds.cache.get(process.env.GUILD_ID) || client.guilds.cache.first();
         if (targetGuild) {
           console.log(`[SCHEDULE] ⏰ เริ่มส่งข้อความแจ้งเตือนเวรประจำวันอัตโนมัติ (${todayKey}) [เวลาไทย: ${bkkParts.hour}:${bkkParts.minute}]`);
-          await sendDailyDutyReminders(targetGuild, { dryRun: false });
+          await ctx.sendDailyDutyReminders(targetGuild, { dryRun: false });
         }
       }
     } catch (e) {
